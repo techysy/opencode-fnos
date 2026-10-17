@@ -4,6 +4,50 @@
 
 ---
 
+## v2.0.32 (2026-10-17)
+
+跟随上游 **v2.0.12 → v2.0.32**（跨 20 个上游版本）。引擎与 Web UI 全部重建，
+5 个飞牛补丁按新上游代码重做。
+
+### 🔧 上游变化带来的补丁重做
+
+- **鉴权中间件重写**：上游新增 `credentialFromRequest` / `authorizedSessionCookie` /
+  `challengeRequest`，并把 `dispatch()` 提前到 `authorizationLayer` 之前直接鉴权
+  - `fnos-noauth` 的「免密放行」改为在 `authorizedRequest()` 里判定
+    `ServerAuth.required(config)`。上游 `dispatch()` 会绕过 layer 直接调它，
+    只改 layer 会导致免密模式下依然 401
+  - `fnos-session-cookie` 的 `?auth_token=` Cookie 改为从 `request.cookies` 读取
+    （上游已把 Cookie 解析成对象，不再手写 `parseCookies`）
+- **上游自带会话 Cookie**：v2.0.32 会下发签名 Cookie `opencode_session_<port>`，
+  但**只接受同源请求**（防止同主机其他端口复用）。飞牛桌面是**跨源 iframe**，
+  同源判断会直接失效。补丁保留「会话本身仍受密码保护」：
+  校验时把会话密钥绑定到本机密码的 SHA-256，密码不同（即另一个应用）的实例签名对不上。
+- **Cookie 属性 `SameSite=Lax` → `None`**：跨站 iframe 里只有 `SameSite=None`
+  的 Cookie 才会被发送，`Lax` 会让 iframe 内刷新回到 401。Cookie 值仍是浏览器
+  地址栏里已有的 token，且 `HttpOnly`，不额外泄露凭据。
+- **CSP 增加 `frame-ancestors *`**：上游 CSP 新增 `worker-src`，补丁在新串上续加。
+- **自定义供应商**：`Config.Patch` 从「必填 shell」改为 `optional` 的
+  `shell` + `providers`；前端改用上游新 hook `useServerSDK()`。
+- **中文翻译重做**：上游 947 个文案键中，本项目补齐 **946 个**
+  （仅 `command.category.mcp` 保持原文缩写）。v2.0.12 的 418 条手写译文全部保留，
+  新增 155 条翻译（OpenCode Console / Go 登录、ChatGPT 套餐、SSH 服务器、
+  三方声明、账号管理等）。
+
+### 📋 实测记录
+
+| 项目 | 结果 |
+| :--- | :--- |
+| 引擎构建 | ✅ bun 1.4.3，产物 225 MB（`cli-linux-x64`） |
+| 补丁应用 | ✅ 5 个补丁在纯净 v2.0.32 源码上**零 fuzz、零 offset** |
+| 类型生成 | ✅ `packages/client generate` 产出 `providers` 字段 |
+| 鉴权 | ✅ 无凭据 401 / Basic 200 / `?auth_token=` 200 |
+| 跨源 iframe | ✅ 带外站 `Origin` 的已认证请求 200；Cookie 单独可用，坏 Cookie 401 |
+| 免密模式 | ✅ `OPENCODE_DISABLE_AUTH=1` 时无凭据 200 |
+| 自定义供应商 | ✅ `PATCH /api/experimental/config` 写入 `provider.<id>` 并保留其余配置 |
+| 中文界面 | ✅ zh 文案已打进 Web UI 产物 |
+
+---
+
 ## v2.0.12 (2026-09-21)
 
 对应官方 OpenCode **v2.0.12**。**架构重构：改用官方原生 Web UI，不再需要 ttyd。**
