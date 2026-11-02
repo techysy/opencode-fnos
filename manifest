@@ -1,7 +1,7 @@
 appname               = opencode
-version               = 2.0.32
+version               = 2.2.5
 display_name          = OpenCode
-desc                  = OpenCode 飞牛版 — 内置官方 v2.0.32 引擎与原生 Web 界面，桌面点开即用
+desc                  = OpenCode 飞牛版 — 内置官方 v2.2.5 引擎与原生 Web 界面，桌面点开即用
 platform              = x86
 source                = thirdparty
 maintainer            = anomalyco

@@ -4,6 +4,46 @@
 
 ---
 
+## v2.2.5 (2026-11-03)
+
+跟随上游 **v2.0.32 → v2.2.5**（跳过 2.1.x/2.2.0-2.2.4）。引擎与 Web UI 全部重建；
+bun 要求 1.4.2 → **1.4.4**；产物增大到 259 MB（上游新增 Office 预览引擎）。
+
+### 🔧 补丁变化（5 个补丁中 3 个重做、1 个瘦身、1 个不变）
+
+- **`fnos-adaptation`**：上游 CSP 继续加码（`frame-src` / `object-src`），
+  `frame-ancestors *` 在新串末尾续加
+- **`fnos-custom-provider` 瘦身**：上游 **删除了「自定义供应商」UI 表单**
+  （`credentials/dialog.tsx` 整个移除），只剩 schema + core 的 providers 写入支持。
+  保留服务端补丁：飞牛用户仍可通过 `PATCH /api/experimental/config` 添加自定义供应商
+  （UI 层可后续用配置文件方式补回）
+- **`fnos-i18n-zh` 重做**：上游文案键 946 → **1206**（新增 336、删除 76），
+  zh 文案按新键序重建，**1206/1206 全覆盖**
+  - 上游仍只译了 796 条；我们补齐其余 410 条（语音通话、用量/预算面板、
+    收件箱侧栏、服务器连接、Claude Code 登录、第三方声明等）
+- `fnos-noauth` / `fnos-session-cookie`：上游鉴权代码未变，补丁内容不变
+  （仅 hunk 位置随代码移动）
+
+### ⚠️ 升级注意
+
+- 上游 v2.1+ 的**「添加自定义供应商」按钮已移除**（官方 Console 流程替代）。
+  飞牛版依赖此功能的话，暂用 `opencode.json` 手工配置或 API 写入；
+- 引擎体积 225 → 259 MB（Office 文档预览的 wasm 引擎内嵌）。
+
+### 📋 实测记录
+
+| 项目 | 结果 |
+| :--- | :--- |
+| 引擎构建 | ✅ bun 1.4.4，产物 259 MB（`cli-linux-x64`） |
+| 补丁应用 | ✅ 5 个补丁在纯净 v2.2.5 源码上零 fuzz、零 offset |
+| 鉴权 | ✅ 无凭据 401 / Basic 200 / `?auth_token=` 200 |
+| 跨源 iframe | ✅ Cookie 单独可用（SameSite=None）；坏 Cookie 401 |
+| 免密模式 | ✅ `OPENCODE_DISABLE_AUTH=1` 时无凭据 200 |
+| 自定义供应商 | ✅ `PATCH /api/experimental/config` 204 并写入配置 |
+| 中文界面 | ✅ zh 1206/1206 键全覆盖，已打进 Web UI 产物 |
+
+---
+
 ## v2.0.32 (2026-10-17)
 
 跟随上游 **v2.0.12 → v2.0.32**（跨 20 个上游版本）。引擎与 Web UI 全部重建，
