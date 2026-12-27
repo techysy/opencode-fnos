@@ -4,6 +4,48 @@
 
 ---
 
+## v2.6.7 (2026-12-28)
+
+跟随上游 **v2.2.5 → v2.6.7**（跨度 2.3/2.4/2.5/2.6 系列）。这次是 v2 以来
+**架构变化最大的一次升级**：Web UI 由 Solid.js 改为 Rust/WASM 的 **Rune Web**，
+桌面端从 TypeScript 迁到 Rust，i18n 改为分层 locale JSON + dense web catalog。
+
+### 💥 构建链路变化
+
+- **bun 1.4.4**，引擎产物 295 MB（内嵌 Rune Web 资源，58.4 MB 解压体积）
+- **Web UI 不再由 `bun run build` 产出**：上游要求 Rust + wasm-pack + PowerShell 构建
+  Rune Web。本项目新增 `scripts/extract-web-ui.mjs`，从同版本官方 CLI 发布包中
+  提取内嵌的 AppArchive，再用 `docs/i18n-zh-dense.json` 覆盖中文 dense catalog，
+  经 `OPENCODE_WEB_DIR` 交给补丁后的引擎构建（CI 与本地 `build.sh --from-source`
+  均已接入，无需安装 Rust 工具链）
+- 上游 `authorization.ts` 移除了同源会话 Cookie 逻辑，改用签名会话 token；
+  `fnos-session-cookie` 相应简化为读取 `request.cookies[opencode_auth_token]`，
+  不再需要会话密钥绑定
+
+### 🔧 补丁重做
+
+| 补丁 | 变化 |
+| :--- | :--- |
+| `fnos-adaptation` | CSP 新增 `media-src blob:`，`frame-ancestors *` 续加 |
+| `fnos-noauth` | 免密判定位置随上游代码移动，逻辑不变 |
+| `fnos-session-cookie` | 适配 `queryParam()` / `request.cookies`；仍 `SameSite=None` |
+| `fnos-custom-provider` | `Config.Patch` 新增 `agents` / `experimental`，`providers` 写入改走 `editConfigJson` |
+| `fnos-i18n-zh` | 目标改为 `packages/desktop/crates/opencode-i18n/locales/fill/zh.json`；上游已内置 3739/3972 中文，补齐剩余 **238 条**（含 2 条旧译复用），达 **3972/3972** |
+
+### 📋 实测记录
+
+| 项目 | 结果 |
+| :--- | :--- |
+| 补丁应用 | ✅ 5 个补丁在纯净 v2.6.7 源码上按序零冲突，结果与手工补丁树完全一致 |
+| 引擎构建 | ✅ bun 1.4.4，295 MB，内嵌 286 个 Rune Web 资源 |
+| 鉴权 | ✅ 无凭据 401 / Basic 200 / `?auth_token=` 200 |
+| 跨源 iframe | ✅ 下发 `SameSite=None` Cookie；跨源 Cookie 200；坏 Cookie 401 |
+| 免密模式 | ✅ `OPENCODE_DISABLE_AUTH=1` 时无凭据 200 |
+| 自定义供应商 | ✅ `PATCH /api/experimental/config` 204 并写入配置 |
+| CSP / 中文 | ✅ `frame-ancestors *`；`/i18n/zh.json` 4303 条 dense 条目正常加载 |
+
+---
+
 ## v2.2.5 (2026-11-03)
 
 跟随上游 **v2.0.32 → v2.2.5**（跳过 2.1.x/2.2.0-2.2.4）。引擎与 Web UI 全部重建；

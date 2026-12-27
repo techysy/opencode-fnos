@@ -1,61 +1,20 @@
---- a/packages/cli/src/services/web-ui.ts
-+++ b/packages/cli/src/services/web-ui.ts
-@@ -4,6 +4,9 @@
- import { createHash } from "node:crypto"
- import { load, type AssetMap, type BrotliMap } from "../app-assets"
- 
-+const AUTH_TOKEN_QUERY = "auth_token"
-+const AUTH_TOKEN_COOKIE = "opencode_auth_token"
-+
- export const handler = Effect.fn("cli.web-ui.handler")(function* (options?: {
-   readonly assets?: AssetMap
-   readonly brotli?: BrotliMap
-@@ -50,7 +53,7 @@
-     return Effect.succeed(HttpServerResponse.empty({ status: 405 }))
-   const html = name === "index.html"
-   const revalidate = html || name === "sw.js" || name === "registerSW.js"
--  const headers = {
-+  const headers: Record<string, string> = {
-     "content-type": FSUtil.mimeType(name),
-     "cache-control": revalidate ? "no-cache" : "public, max-age=31536000, immutable",
-     "content-security-policy": html
-@@ -59,6 +62,17 @@
-     "x-content-type-options": "nosniff",
-     ...(!html && brotli?.[name] !== undefined ? { vary: "accept-encoding" } : {}),
-     ...(encoded ? { "content-encoding": "br" } : {}),
-+    // fnOS: the desktop embeds this UI in a cross-origin <iframe> that cannot send the
-+    // Authorization header. The page opens with ?auth_token= and immediately strips it from
-+    // the address bar, so reloads/navigation inside the frame would lose authentication.
-+    // Persist it in a cookie the auth middleware accepts too. SameSite=None (instead of Lax)
-+    // because only SameSite=None cookies are sent from a cross-site frame; the value is a
-+    // credential the browser already had in its address bar, and it is never exposed to JS.
-+    ...(html && url.searchParams.get(AUTH_TOKEN_QUERY)
-+      ? {
-+          "set-cookie": `${AUTH_TOKEN_COOKIE}=${url.searchParams.get(AUTH_TOKEN_QUERY)}; Path=/; HttpOnly; SameSite=None; Max-Age=31536000`,
-+        }
-+      : {}),
-   }
-   return Effect.succeed(
-     request.method === "HEAD"
 --- a/packages/server/src/middleware/authorization.ts
 +++ b/packages/server/src/middleware/authorization.ts
-@@ -6,11 +6,14 @@
- import { PERSISTENT_PTY_CONNECT_PATH } from "@opencode/protocol/groups/persistent-pty"
- import { MCP_CLIENT_PATH } from "@opencode/protocol/groups/mcp"
+@@ -13,11 +13,12 @@
+   MACHINE_LINK_PATH,
+ } from "@opencode/protocol/groups/machine"
  import { PAIRING_CONNECT_PATH } from "@opencode/protocol/groups/server"
 -import { Effect, Layer, Redacted } from "effect"
 +import { Effect, Layer, Option, Redacted } from "effect"
-+import { createHash } from "node:crypto"
  import { Base64 } from "effect/encoding"
  import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
  
- const AUTH_TOKEN_QUERY = "auth_token"
+ export const AUTH_TOKEN_QUERY = "auth_token"
 +const AUTH_TOKEN_COOKIE = "opencode_auth_token"
-+const SESSION_COOKIE_KEY_PREFIX = "opencode-session-cookie:"
  const WWW_AUTHENTICATE = 'Basic realm="Secure Area"'
  
  function emptyCredential() {
-@@ -18,7 +21,10 @@
+@@ -25,7 +26,10 @@
  }
  
  function decodeCredential(input: string) {
@@ -67,9 +26,9 @@
      Effect.match({
        onFailure: emptyCredential,
        onSuccess: (header) => {
-@@ -34,6 +40,12 @@
-   const url = new URL(request.url, "http://localhost")
-   const token = url.searchParams.get(AUTH_TOKEN_QUERY)
+@@ -56,6 +60,12 @@
+ function credentialFromRequest(request: HttpServerRequest.HttpServerRequest) {
+   const token = queryParam(request.url, AUTH_TOKEN_QUERY)
    if (token) return decodeCredential(token)
 +  // fnOS: the desktop embeds the UI in a cross-origin <iframe> that cannot send the
 +  // Authorization header, and the address bar loses the token after first paint. The
@@ -80,21 +39,32 @@
    const match = /^Basic\s+(.+)$/i.exec(request.headers.authorization ?? "")
    if (match) return decodeCredential(match[1])
    return Effect.succeed(emptyCredential())
-@@ -69,10 +81,13 @@
- function authorizedSessionCookie(request: HttpServerRequest.HttpServerRequest, config: ServerAuth.Info) {
-   const token = request.cookies[ServerAuth.sessionCookieName(request.headers.host)]
-   if (!token) return false
--  // Same-site pages on other ports still send this cookie, so only same-origin requests may use it.
--  const origin = request.headers.origin
--  if (origin !== undefined && URL.parse(origin)?.host !== request.headers.host) return false
--  return ServerAuth.verifySession(token, config)
-+  // fnOS: upstream only accepts this cookie from same-origin requests, because browsers share
-+  // cookies across ports on one host. The desktop embeds the UI in a CROSS-origin iframe, so
-+  // that check must not apply, but the bypass must not widen access to other apps on the same
-+  // host either. Binding the session key to this server's password keeps that property: an
-+  // instance with a different password derives a different key and rejects the cookie.
-+  const digest = createHash("sha256").update(Redacted.value(config.password) ?? "").digest("hex")
-+  return ServerAuth.verifySession(token, { ...config, password: Option.some(SESSION_COOKIE_KEY_PREFIX + digest) })
- }
- 
- export const authorizationLayer = Layer.effect(
+--- a/packages/cli/src/services/web-ui.ts
++++ b/packages/cli/src/services/web-ui.ts
+@@ -63,7 +63,7 @@
+     return Effect.succeed(HttpServerResponse.empty({ status: 405 }))
+   const html = name === "index.html"
+   const etag = etagFor(etags, name, file, encoded !== undefined)
+-  const headers = {
++  const headers: Record<string, string> = {
+     "content-type": contentType(name),
+     // Rune Web filenames are unhashed (app.js, app_bg.wasm, boot.js), so every response revalidates via ETag.
+     "cache-control": "no-cache",
+@@ -74,6 +74,17 @@
+     "x-content-type-options": "nosniff",
+     ...(!html && brotli?.[name] !== undefined ? { vary: "accept-encoding" } : {}),
+     ...(encoded ? { "content-encoding": "br" } : {}),
++    // fnOS: the desktop embeds this UI in a cross-origin <iframe> that cannot send the
++    // Authorization header. The page opens with ?auth_token= and immediately strips it from
++    // the address bar, so reloads/navigation inside the frame would lose authentication.
++    // Persist it in a cookie the auth middleware accepts too. SameSite=None (instead of Lax)
++    // because only SameSite=None cookies are sent from a cross-site frame; the value is a
++    // credential the browser already had in its address bar, and it is never exposed to JS.
++    ...(html && url.searchParams.get("auth_token")
++      ? {
++          "set-cookie": `opencode_auth_token=${url.searchParams.get("auth_token")}; Path=/; HttpOnly; SameSite=None; Max-Age=31536000`,
++        }
++      : {}),
+   }
+   if (matchesIfNoneMatch(request.headers["if-none-match"], etag))
+     return Effect.succeed(HttpServerResponse.empty({ status: 304, headers }))

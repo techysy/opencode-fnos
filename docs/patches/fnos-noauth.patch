@@ -1,6 +1,6 @@
 --- a/packages/cli/src/server-process.ts
 +++ b/packages/cli/src/server-process.ts
-@@ -88,13 +88,19 @@
+@@ -89,13 +89,19 @@
          delete process.env.OPENCODE_PASSWORD
          delete process.env.OPENCODE_SERVER_PASSWORD
        }
@@ -28,7 +28,7 @@
        const remote = { urls: [] as ReadonlyArray<string> }
 --- a/packages/server/src/process.ts
 +++ b/packages/server/src/process.ts
-@@ -53,7 +53,8 @@
+@@ -122,7 +122,8 @@
    remoteURLs?: () => ReadonlyArray<string>,
  ) {
    const password = options.password
@@ -38,7 +38,7 @@
    const hostname = options.hostname ?? "127.0.0.1"
    const port = Option.fromNullishOr(options.port)
    const shutdown = yield* Latch.make()
-@@ -182,7 +183,11 @@
+@@ -288,7 +289,11 @@
    urls: () => ReadonlyArray<string>,
    tmp: string,
  ): App {
@@ -50,10 +50,10 @@
 +      : ServerAuth.Config.of({ password: Option.some(password), username: "opencode" })
    return Effect.gen(function* () {
      const request = yield* HttpServerRequest.HttpServerRequest
-     const url = new URL(request.url, "http://localhost")
+     const url = rawRequestURL(request.url)
 --- a/packages/server/src/middleware/authorization.ts
 +++ b/packages/server/src/middleware/authorization.ts
-@@ -57,6 +69,10 @@
+@@ -79,6 +89,10 @@
  }
  
  export function authorizedRequest(request: HttpServerRequest.HttpServerRequest, config: ServerAuth.Info) {
@@ -61,6 +61,6 @@
 +  // dispatch() calls this directly (bypassing authorizationLayer), so the
 +  // check must be repeated here or every request would be rejected.
 +  if (!ServerAuth.required(config)) return Effect.succeed(true)
-   return credentialFromRequest(request).pipe(
-     Effect.map((credential) => ServerAuth.authorized(credential, config) || authorizedSessionCookie(request, config)),
-   )
+   return credentialFromRequest(request).pipe(Effect.map((credential) => ServerAuth.authorized(credential, config)))
+ }
+ 

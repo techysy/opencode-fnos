@@ -9,7 +9,8 @@
 #
 # 前置条件：
 #   - app/bin/opencode  官方引擎二进制（--from-source 时自动构建）
-#   - bun 1.4.2+        v2 必需（可用 BUN_BIN 指定路径）
+#   - bun 1.4.4+        v2.6.7 必需（可用 BUN_BIN 指定路径）
+#   - node              v2.3+ 提取 Rune Web 资源用
 #   - fnpack >= 1.2.4
 set -euo pipefail
 
@@ -67,6 +68,12 @@ if [ "${1:-}" = "--from-source" ]; then
     else
     # 用 git init 提供 build 脚本需要的分支信息（tarball 不含 .git）
     (cd "$WORK/src" && git init -q . 2>/dev/null || true)
+    # v2.3+ 的 Web UI 为 Rune Web（Rust/WASM），本地无 Rust 工具链时从官方
+    # CLI 发布包提取 Web 资源并覆盖中文 dense catalog。
+    if [ -z "${OPENCODE_WEB_DIR:-}" ]; then
+        node "$ROOT/scripts/extract-web-ui.mjs" "$WORK/web" "$UPSTREAM_VERSION" "$ARCH"
+        export OPENCODE_WEB_DIR="$WORK/web"
+    fi
     (cd "$WORK/src/packages/cli" && \
         OPENCODE_CHANNEL=local OPENCODE_VERSION=local \
         BUN_TMPDIR="$WORK/tmp" BUN_INSTALL_CACHE_DIR="$WORK/bun-cache" \
@@ -186,7 +193,13 @@ fi
 # --- fnpack build ---
 cd "$ROOT"
 rm -f "$APPNAME.fpk"
-fnpack build >/dev/null
+# fnpack >= 1.3 要求本地开发者证书；无证书时用 --nosign 仅影响本地调试包
+FNPACK_SIGN_FLAG=""
+if fnpack cert status 2>&1 | /usr/bin/grep -q "not configured"; then
+    FNPACK_SIGN_FLAG="--nosign"
+    echo "✓ 未配置开发者证书，使用 --nosign（本地调试）"
+fi
+fnpack build $FNPACK_SIGN_FLAG >/dev/null
 [ -f "$APPNAME.fpk" ] || { echo 'ERROR: 打包失败（未生成 $APPNAME.fpk）' >&2; exit 1; }
 
 OUT="${APPNAME}-${UPSTREAM_VERSION}-${PLATFORM}.fpk"

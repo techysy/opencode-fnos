@@ -85,11 +85,11 @@ jobs:
           ldd --version > /tmp/ldd.txt 2>&1 || true
           sed -n '1p' /tmp/ldd.txt
 
-      # v2 上游 package.json 要求 bun@1.4.2，必须与之一致，否则构建脚本会拒绝运行
+      # v2.6.7 上游 package.json 要求 bun@1.4.4，必须与之一致，否则构建脚本会拒绝运行
       - name: 安装 Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version: "1.4.4"
 
       - name: 下载 fnpack（官方源 + SHA256 校验）
         env:
@@ -112,11 +112,23 @@ jobs:
           sed -n '1,2p' /tmp/fnpack-help.txt
           echo "fnpack 就绪"
 
+      # v2.3+ 上游 Web UI 改为 Rust/WASM 的 Rune Web；从官方 CLI 发布包中提取
+      # 内嵌的 Web 资源，并替换中文 dense catalog（含 fnos-i18n-zh 补丁译文）。
+      - name: 准备 Rune Web 资源
+        env:
+          UPSTREAM_VERSION: ${{ needs.prepare.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          node "$GITHUB_WORKSPACE/scripts/extract-web-ui.mjs" \
+            "$RUNNER_TEMP/rune-web" "$UPSTREAM_VERSION" "$ARCH"
+
       - name: 从源码构建引擎
         env:
           UPSTREAM_VERSION: ${{ needs.prepare.outputs.version }}
           ARCH: ${{ matrix.arch }}
           WORK: ${{ runner.temp }}/opencode-build
+          OPENCODE_WEB_DIR: ${{ runner.temp }}/rune-web
         run: |
           set -euo pipefail
           # 用 tarball 而非 git clone：体积更小、速度快
